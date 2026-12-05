@@ -217,6 +217,24 @@ class TestValidateAugmentationSection:
         validate_config(config)
 
 
+@pytest.mark.unit
+class TestValidateTrainableLayers:
+    """model.initialization.trainable_layers: null or a list of strings."""
+
+    @pytest.mark.parametrize("value", [None, [], ["layer4*"], ["merge4", "stage4"]])
+    def test_valid(self, value):
+        config = get_v2_default_config()
+        config["model"]["initialization"]["trainable_layers"] = value
+        validate_config(config)
+
+    @pytest.mark.parametrize("value", ["stage4", ["stage4", 4], [""], {"a": 1}])
+    def test_invalid(self, value):
+        config = get_v2_default_config()
+        config["model"]["initialization"]["trainable_layers"] = value
+        with pytest.raises(ValueError, match="trainable_layers must be null or a list"):
+            validate_config(config)
+
+
 # ============================================================================
 # Component Tests - With File I/O
 # ============================================================================

@@ -492,6 +492,17 @@ def validate_config(config: Dict[str, Any]) -> None:
             raise ValueError("initialization.pretrained must be a boolean")
         if "freeze_backbone" in init and not isinstance(init["freeze_backbone"], bool):
             raise ValueError("initialization.freeze_backbone must be a boolean")
+        # A bare string (e.g. a CLI override "stage4") would be iterated one
+        # character at a time by the models' pattern matching.
+        trainable_layers = init.get("trainable_layers")
+        if trainable_layers is not None and not (
+            isinstance(trainable_layers, list)
+            and all(isinstance(p, str) and p for p in trainable_layers)
+        ):
+            raise ValueError(
+                "initialization.trainable_layers must be null or a list of "
+                f"non-empty strings, got {trainable_layers!r}"
+            )
         # Optional start from another run's weights (absent = null): a path to a
         # classifier checkpoint, loaded after the model is built (train mode).
         init_checkpoint = init.get("checkpoint")
