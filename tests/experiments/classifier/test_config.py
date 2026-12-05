@@ -147,6 +147,16 @@ class TestValidateAugmentationSection:
         "augmentation, error, match",
         [
             ("flip", ValueError, "must be a mapping"),
+            (
+                {"horzontal_flip": True},
+                ValueError,
+                r"Unexpected data.augmentation keys: \['horzontal_flip'\]",
+            ),
+            (
+                {"color_jitter": {"enabled": False, "strength": 0.1}},
+                ValueError,
+                r"Unexpected data.augmentation.color_jitter keys: \['strength'\]",
+            ),
             ({"vertical_flip": 1}, ValueError, "vertical_flip must be a boolean"),
             ({"rotate90": "yes"}, ValueError, "rotate90 must be a boolean"),
             ({"horizontal_flip": None}, ValueError, "horizontal_flip"),

@@ -321,6 +321,13 @@ def validate_balancing_section(
 
 
 COLOR_JITTER_KEYS = ("brightness", "contrast", "saturation", "hue")
+AUGMENTATION_KEYS = {
+    "horizontal_flip",
+    "vertical_flip",
+    "rotate90",
+    "rotation_degrees",
+    "color_jitter",
+}
 
 
 def validate_augmentation_section(augmentation: Any) -> None:
@@ -331,10 +338,17 @@ def validate_augmentation_section(augmentation: Any) -> None:
     Each key that is present must have the right type. When
     ``color_jitter.enabled`` is true, its strengths are either all absent (the
     historical 0.2 / 0.2 / 0.2 / 0.1) or all present: non-negative numbers, hue
-    at most 0.5.
+    at most 0.5. Unexpected keys (here and in ``color_jitter``) are rejected so a
+    typo fails instead of silently dropping an augmentation.
     """
     if not isinstance(augmentation, dict):
         raise ValueError("data.augmentation must be a mapping")
+    unexpected = set(augmentation) - AUGMENTATION_KEYS
+    if unexpected:
+        raise ValueError(
+            f"Unexpected data.augmentation keys: {sorted(unexpected)}. "
+            f"Allowed: {sorted(AUGMENTATION_KEYS)}"
+        )
     for key in ("horizontal_flip", "vertical_flip", "rotate90"):
         if key in augmentation and not isinstance(augmentation[key], bool):
             raise ValueError(f"data.augmentation.{key} must be a boolean")
@@ -349,6 +363,12 @@ def validate_augmentation_section(augmentation: Any) -> None:
         return
     if not isinstance(color_jitter, dict):
         raise ValueError("data.augmentation.color_jitter must be a mapping or boolean")
+    unexpected = set(color_jitter) - {"enabled", *COLOR_JITTER_KEYS}
+    if unexpected:
+        raise ValueError(
+            f"Unexpected data.augmentation.color_jitter keys: {sorted(unexpected)}. "
+            f"Allowed: {sorted({'enabled', *COLOR_JITTER_KEYS})}"
+        )
     enabled = color_jitter.get("enabled", False)
     if not isinstance(enabled, bool):
         raise ValueError("data.augmentation.color_jitter.enabled must be a boolean")
