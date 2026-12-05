@@ -619,6 +619,13 @@ def setup_experiment_classifier(config: Dict[str, Any]) -> None:
         rotate90=rotate90,
         color_jitter_params=color_jitter_params,
     )
+    # The transforms as applied (color jitter strengths included): the strengths
+    # in the config were ignored before (fixed 0.2/0.2/0.2/0.1), so the log shows
+    # which values a run actually used.
+    logger.info(
+        "Train transforms: %s",
+        ", ".join(repr(t) for t in train_transform.transforms),
+    )
     balancing_config = data_config.get("balancing")
     train_loader = create_train_loader(
         split_file=split_file,

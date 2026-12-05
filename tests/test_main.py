@@ -682,6 +682,13 @@ class TestClassifierExperimentSetup:
             "saturation": 0.0,
             "hue": 0.0,
         }
+        # The applied transforms (jitter strengths included) are logged.
+        log_text = "".join(
+            p.read_text() for p in (tmp_path / "logs").rglob("*.log") if p.is_file()
+        )
+        assert "Train transforms: " in log_text
+        assert "RandomRotation90()" in log_text
+        assert "brightness=(0.9, 1.1)" in log_text
 
 
 class TestExperimentDispatcher:

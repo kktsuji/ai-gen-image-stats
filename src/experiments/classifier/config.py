@@ -377,7 +377,7 @@ def validate_augmentation_section(augmentation: Any) -> None:
     present = [k for k in COLOR_JITTER_KEYS if k in color_jitter]
     if present and len(present) != len(COLOR_JITTER_KEYS):
         missing = [k for k in COLOR_JITTER_KEYS if k not in color_jitter]
-        raise KeyError(
+        raise ValueError(
             f"data.augmentation.color_jitter: give all of {list(COLOR_JITTER_KEYS)} "
             f"or none (missing: {missing})"
         )

@@ -165,7 +165,7 @@ class TestValidateAugmentationSection:
             ({"color_jitter": {"enabled": "on"}}, ValueError, "enabled"),
             (
                 {"color_jitter": {"enabled": True, "brightness": 0.2}},
-                KeyError,
+                ValueError,
                 "give all of",
             ),
             (
