@@ -194,11 +194,15 @@ def setup_experiment_classifier(config: Dict[str, Any]) -> None:
         RuntimeError: If experiment execution fails
     """
     from src.experiments.classifier.config import (
+        COLOR_JITTER_KEYS,
+    )
+    from src.experiments.classifier.config import (
         validate_config as validate_classifier_config,
     )
     from src.experiments.classifier.models import (
         InceptionV3Classifier,
         ResNetClassifier,
+        SwinClassifier,
     )
     from src.experiments.classifier.trainer import ClassifierTrainer
     from src.utils.config import resolve_output_path
@@ -240,12 +244,21 @@ def setup_experiment_classifier(config: Dict[str, Any]) -> None:
     normalize = data_config["preprocessing"].get("normalize", "imagenet")
     horizontal_flip = data_config["augmentation"].get("horizontal_flip", True)
     rotation_degrees = data_config["augmentation"].get("rotation_degrees", 0)
+    vertical_flip = data_config["augmentation"].get("vertical_flip", False)
+    rotation_90 = data_config["augmentation"].get("rotation_90", False)
     color_jitter_config = data_config["augmentation"].get("color_jitter", {})
     color_jitter = (
         color_jitter_config.get("enabled", False)
         if isinstance(color_jitter_config, dict)
         else color_jitter_config
     )
+    # Strengths from the config when all four are given (validated); otherwise
+    # the historical fixed values (get_train_transforms' default).
+    color_jitter_params = None
+    if isinstance(color_jitter_config, dict) and all(
+        k in color_jitter_config for k in COLOR_JITTER_KEYS
+    ):
+        color_jitter_params = {k: color_jitter_config[k] for k in COLOR_JITTER_KEYS}
 
     # Build val transforms (needed for both train and evaluate modes)
     normalize_str = normalize if normalize not in ["none", None] else None
@@ -326,10 +339,22 @@ def setup_experiment_classifier(config: Dict[str, Any]) -> None:
             loss_config=loss_config,
             class_counts=class_counts,
         )
+    elif model_name == "swin_t":
+        dropout = model_config.get("regularization", {}).get("dropout", 0.0)
+        model = SwinClassifier(
+            variant=model_name,
+            num_classes=num_classes,
+            pretrained=pretrained,
+            freeze_backbone=freeze_backbone,
+            trainable_layers=trainable_layers,
+            dropout=dropout,
+            loss_config=loss_config,
+            class_counts=class_counts,
+        )
     else:
         raise ValueError(
             f"Unknown model: {model_name}. "
-            f"Supported models: inceptionv3, resnet50, resnet101, resnet152"
+            f"Supported models: inceptionv3, resnet50, resnet101, resnet152, swin_t"
         )
 
     init_checkpoint = model_config["initialization"].get("checkpoint")
@@ -590,6 +615,9 @@ def setup_experiment_classifier(config: Dict[str, Any]) -> None:
         color_jitter=color_jitter,
         rotation_degrees=rotation_degrees,
         normalize=normalize_str,
+        vertical_flip=vertical_flip,
+        rotation_90=rotation_90,
+        color_jitter_params=color_jitter_params,
     )
     balancing_config = data_config.get("balancing")
     train_loader = create_train_loader(

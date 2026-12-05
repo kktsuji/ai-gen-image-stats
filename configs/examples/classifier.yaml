@@ -53,13 +53,17 @@ logging:
 
 model:
   architecture:
-    name: resnet50 # Options: resnet50, resnet101, resnet152, inceptionv3
+    name: resnet50 # Options: resnet50, resnet101, resnet152, inceptionv3, swin_t
     num_classes: 2 # Number of output classes (e.g., 2 for binary, 10 for CIFAR-10)
 
   initialization:
     pretrained: true # Use ImageNet pretrained weights (recommended for transfer learning)
     freeze_backbone: false # Freeze feature extraction layers (true = classifier head only)
-    trainable_layers: null # List of layer patterns to unfreeze (InceptionV3 only)
+    # Layer patterns to unfreeze on top of freeze_backbone, or null. ResNet:
+    # layer1..layer4 (e.g. ["layer4*"]); InceptionV3: Mixed_* blocks; Swin-T:
+    # patch_embed, stage1, merge2, stage2, merge3, stage3, merge4, stage4, norm
+    # (e.g. ["merge4", "stage4", "norm"] for the last stage).
+    trainable_layers: null
     # Start from another run's weights (train mode only): null, or a classifier
     # checkpoint (model_state_dict) of the same architecture, loaded after the
     # model is built. skip_head (required when checkpoint is set; ignored while
@@ -113,8 +117,11 @@ data:
 
   augmentation:
     horizontal_flip: true # Random horizontal flip (50% probability)
+    vertical_flip: false # Random vertical flip (50% probability); absent = false
+    rotation_90: false # Rotate by a random multiple of 90 degrees (exact); absent = false
     rotation_degrees: 0 # Random rotation range in degrees (0 to disable)
     color_jitter:
+      # When enabled, give all four strengths or none (none = 0.2/0.2/0.2/0.1).
       enabled: false # Enable color jitter augmentation
       brightness: 0.2 # Brightness adjustment range ±20%
       contrast: 0.2 # Contrast adjustment range ±20%

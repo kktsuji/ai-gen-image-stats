@@ -25,7 +25,8 @@ def get_model_specific_config(model_name: str) -> Dict[str, Any]:
     """Get model-specific configuration overrides.
 
     Args:
-        model_name: Name of the model (resnet50, resnet101, resnet152, inceptionv3)
+        model_name: Name of the model (resnet50, resnet101, resnet152, inceptionv3,
+            swin_t)
 
     Returns:
         Dictionary containing model-specific configuration overrides
@@ -54,6 +55,13 @@ def get_model_specific_config(model_name: str) -> Dict[str, Any]:
             },
         },
         "resnet152": {
+            "data": {
+                "image_size": 256,
+                "crop_size": 224,
+                "normalize": "imagenet",
+            },
+        },
+        "swin_t": {
             "data": {
                 "image_size": 256,
                 "crop_size": 224,
@@ -312,6 +320,56 @@ def validate_balancing_section(
                     )
 
 
+COLOR_JITTER_KEYS = ("brightness", "contrast", "saturation", "hue")
+
+
+def validate_augmentation_section(augmentation: Any) -> None:
+    """Validate ``data.augmentation`` (train-time transforms).
+
+    ``horizontal_flip`` and ``rotation_degrees`` are read with defaults (true, 0)
+    for older configs; ``vertical_flip`` and ``rotation_90`` default to false.
+    Each key that is present must have the right type. When
+    ``color_jitter.enabled`` is true, its strengths are either all absent (the
+    historical 0.2 / 0.2 / 0.2 / 0.1) or all present: non-negative numbers, hue
+    at most 0.5.
+    """
+    if not isinstance(augmentation, dict):
+        raise ValueError("data.augmentation must be a mapping")
+    for key in ("horizontal_flip", "vertical_flip", "rotation_90"):
+        if key in augmentation and not isinstance(augmentation[key], bool):
+            raise ValueError(f"data.augmentation.{key} must be a boolean")
+    if "rotation_degrees" in augmentation:
+        rotation = augmentation["rotation_degrees"]
+        if not _is_non_negative_number(rotation):
+            raise ValueError(
+                "data.augmentation.rotation_degrees must be a non-negative number"
+            )
+    color_jitter = augmentation.get("color_jitter")
+    if color_jitter is None or isinstance(color_jitter, bool):
+        return
+    if not isinstance(color_jitter, dict):
+        raise ValueError("data.augmentation.color_jitter must be a mapping or boolean")
+    enabled = color_jitter.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise ValueError("data.augmentation.color_jitter.enabled must be a boolean")
+    if not enabled:
+        return
+    present = [k for k in COLOR_JITTER_KEYS if k in color_jitter]
+    if present and len(present) != len(COLOR_JITTER_KEYS):
+        missing = [k for k in COLOR_JITTER_KEYS if k not in color_jitter]
+        raise KeyError(
+            f"data.augmentation.color_jitter: give all of {list(COLOR_JITTER_KEYS)} "
+            f"or none (missing: {missing})"
+        )
+    for key in present:
+        if not _is_non_negative_number(color_jitter[key]):
+            raise ValueError(
+                f"data.augmentation.color_jitter.{key} must be a non-negative number"
+            )
+    if present and color_jitter["hue"] > 0.5:
+        raise ValueError("data.augmentation.color_jitter.hue must be at most 0.5")
+
+
 def validate_positive_class(positive_class: Any, num_classes: int) -> None:
     """Validate the optional data.positive_class index.
 
@@ -395,7 +453,7 @@ def validate_config(config: Dict[str, Any]) -> None:
         if architecture[field] is None:
             raise ValueError(f"model.architecture.{field} cannot be None")
 
-    valid_models = ["resnet50", "resnet101", "resnet152", "inceptionv3"]
+    valid_models = ["resnet50", "resnet101", "resnet152", "inceptionv3", "swin_t"]
     if architecture["name"] not in valid_models:
         raise ValueError(
             f"Invalid model name: {architecture['name']}. Must be one of {valid_models}"
@@ -479,6 +537,8 @@ def validate_config(config: Dict[str, Any]) -> None:
             f"Invalid normalize option: {preprocessing.get('normalize')}. "
             f"Must be one of {valid_normalize}"
         )
+
+    validate_augmentation_section(data["augmentation"])
 
     # Validate optional balancing section (strict when present)
     if "balancing" in data:

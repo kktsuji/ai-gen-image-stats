@@ -629,6 +629,60 @@ class TestClassifierExperimentSetup:
         checkpoint_files = list((tmp_path / "checkpoints").glob("*.pth"))
         assert len(checkpoint_files) > 0
 
+    @pytest.mark.integration
+    def test_setup_classifier_swin_t_with_strong_augmentation(self, tmp_path):
+        """swin_t builds a SwinClassifier; the new augmentation keys reach the
+        train transforms (vertical flip, 90-degree rotation, jitter strengths)."""
+        from src.experiments.classifier.models import SwinClassifier
+
+        config = _base_classifier_config(tmp_path)
+        config["model"]["architecture"]["name"] = "swin_t"
+        config["model"]["initialization"] = {
+            "pretrained": False,
+            "freeze_backbone": True,
+            "trainable_layers": ["merge4", "stage4", "norm"],
+        }
+        config["data"]["augmentation"] = {
+            "horizontal_flip": True,
+            "vertical_flip": True,
+            "rotation_90": True,
+            "rotation_degrees": 0,
+            "color_jitter": {
+                "enabled": True,
+                "brightness": 0.1,
+                "contrast": 0.1,
+                "saturation": 0.0,
+                "hue": 0.0,
+            },
+        }
+
+        with (
+            patch(
+                "src.experiments.classifier.trainer.ClassifierTrainer.train",
+                autospec=True,
+            ) as mock_train,
+            patch(
+                "src.utils.data.transforms.get_train_transforms",
+                wraps=__import__(
+                    "src.utils.data.transforms", fromlist=["x"]
+                ).get_train_transforms,
+            ) as mock_transforms,
+        ):
+            setup_experiment_classifier(config)
+
+        trainer = mock_train.call_args[0][0]
+        assert isinstance(trainer.model, SwinClassifier)
+        kwargs = mock_transforms.call_args.kwargs
+        assert kwargs["vertical_flip"] is True
+        assert kwargs["rotation_90"] is True
+        assert kwargs["color_jitter"] is True
+        assert kwargs["color_jitter_params"] == {
+            "brightness": 0.1,
+            "contrast": 0.1,
+            "saturation": 0.0,
+            "hue": 0.0,
+        }
+
 
 class TestExperimentDispatcher:
     """Test suite for experiment dispatcher logic with config-only mode."""
