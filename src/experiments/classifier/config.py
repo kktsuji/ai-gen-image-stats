@@ -327,7 +327,7 @@ def validate_augmentation_section(augmentation: Any) -> None:
     """Validate ``data.augmentation`` (train-time transforms).
 
     ``horizontal_flip`` and ``rotation_degrees`` are read with defaults (true, 0)
-    for older configs; ``vertical_flip`` and ``rotation_90`` default to false.
+    for older configs; ``vertical_flip`` and ``rotate90`` default to false.
     Each key that is present must have the right type. When
     ``color_jitter.enabled`` is true, its strengths are either all absent (the
     historical 0.2 / 0.2 / 0.2 / 0.1) or all present: non-negative numbers, hue
@@ -335,7 +335,7 @@ def validate_augmentation_section(augmentation: Any) -> None:
     """
     if not isinstance(augmentation, dict):
         raise ValueError("data.augmentation must be a mapping")
-    for key in ("horizontal_flip", "vertical_flip", "rotation_90"):
+    for key in ("horizontal_flip", "vertical_flip", "rotate90"):
         if key in augmentation and not isinstance(augmentation[key], bool):
             raise ValueError(f"data.augmentation.{key} must be a boolean")
     if "rotation_degrees" in augmentation:

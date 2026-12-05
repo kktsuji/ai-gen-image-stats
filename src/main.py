@@ -245,7 +245,7 @@ def setup_experiment_classifier(config: Dict[str, Any]) -> None:
     horizontal_flip = data_config["augmentation"].get("horizontal_flip", True)
     rotation_degrees = data_config["augmentation"].get("rotation_degrees", 0)
     vertical_flip = data_config["augmentation"].get("vertical_flip", False)
-    rotation_90 = data_config["augmentation"].get("rotation_90", False)
+    rotate90 = data_config["augmentation"].get("rotate90", False)
     color_jitter_config = data_config["augmentation"].get("color_jitter", {})
     color_jitter = (
         color_jitter_config.get("enabled", False)
@@ -616,7 +616,7 @@ def setup_experiment_classifier(config: Dict[str, Any]) -> None:
         rotation_degrees=rotation_degrees,
         normalize=normalize_str,
         vertical_flip=vertical_flip,
-        rotation_90=rotation_90,
+        rotate90=rotate90,
         color_jitter_params=color_jitter_params,
     )
     balancing_config = data_config.get("balancing")

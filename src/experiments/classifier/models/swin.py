@@ -58,9 +58,11 @@ class SwinClassifier(nn.Module):
         loss_config: ``model.loss`` section (cross_entropy when None)
         class_counts: Per-class training counts (class_balanced loss)
 
-    Stochastic depth (torchvision default 0.2 for swin_t) is kept: like the
-    BatchNorm layers of the CNN classifiers, it is active in train mode, frozen
-    blocks included, and inactive in eval mode.
+    Stochastic depth (torchvision default for swin_t: linear from 0 to 0.2 over
+    the 12 blocks, train mode only) is kept in the blocks that are trained and
+    switched off (p = 0) in the frozen ones, so a frozen backbone is a
+    deterministic feature extractor and the head sees the same features in
+    training as in evaluation.
     """
 
     VALID_VARIANTS = ["swin_t"]
@@ -112,6 +114,7 @@ class SwinClassifier(nn.Module):
             self._freeze_backbone_layers()
         if self.trainable_layers is not None:
             self.set_trainable_layers(self.trainable_layers)
+        self._disable_stochastic_depth_in_frozen_blocks()
 
         self._loss_fn = build_loss(
             loss_config or {"type": "cross_entropy"}, class_counts, num_classes
@@ -144,6 +147,20 @@ class SwinClassifier(nn.Module):
         for name in dict.fromkeys(matched):
             for param in getattr(self, name).parameters():
                 param.requires_grad = True
+        self._disable_stochastic_depth_in_frozen_blocks()
+
+    def _disable_stochastic_depth_in_frozen_blocks(self):
+        """Set stochastic depth to 0 in every block without a trainable parameter.
+
+        Blocks that are trained keep torchvision's rate. A block's rate is only
+        ever lowered here, so unfreezing a block later does not restore it.
+        """
+        for module in self.modules():
+            depth = getattr(module, "stochastic_depth", None)
+            if depth is None:
+                continue
+            if not any(p.requires_grad for p in module.parameters()):
+                depth.p = 0.0
 
     def extract_features(self, x: torch.Tensor) -> torch.Tensor:
         """Pooled 768-dimensional features (before the classification head)."""

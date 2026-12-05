@@ -126,7 +126,7 @@ class TestValidateAugmentationSection:
             {
                 "horizontal_flip": True,
                 "vertical_flip": True,
-                "rotation_90": True,
+                "rotate90": True,
                 "rotation_degrees": 0,
                 "color_jitter": {
                     "enabled": True,
@@ -148,7 +148,7 @@ class TestValidateAugmentationSection:
         [
             ("flip", ValueError, "must be a mapping"),
             ({"vertical_flip": 1}, ValueError, "vertical_flip must be a boolean"),
-            ({"rotation_90": "yes"}, ValueError, "rotation_90 must be a boolean"),
+            ({"rotate90": "yes"}, ValueError, "rotate90 must be a boolean"),
             ({"horizontal_flip": None}, ValueError, "horizontal_flip"),
             ({"rotation_degrees": -5}, ValueError, "rotation_degrees"),
             ({"color_jitter": 0.2}, ValueError, "mapping or boolean"),

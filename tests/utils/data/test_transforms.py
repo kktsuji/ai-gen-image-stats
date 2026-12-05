@@ -204,7 +204,7 @@ class TestGetTrainTransforms:
 
 @pytest.mark.unit
 class TestStrongAugmentation:
-    """vertical_flip, rotation_90 and configurable color jitter."""
+    """vertical_flip, rotate90 and configurable color jitter."""
 
     def test_disabled_options_add_no_transform(self):
         names = [
@@ -217,7 +217,7 @@ class TestStrongAugmentation:
         transform = get_train_transforms(
             horizontal_flip=True,
             vertical_flip=True,
-            rotation_90=True,
+            rotate90=True,
             rotation_degrees=10,
             color_jitter=True,
             color_jitter_params={
@@ -250,7 +250,7 @@ class TestStrongAugmentation:
         assert jitter.brightness == (0.8, 1.2)
         assert jitter.hue == (-0.1, 0.1)
 
-    def test_rotation_90_pil_matches_tensor_and_covers_all_angles(self):
+    def test_rotate90_pil_matches_tensor_and_covers_all_angles(self):
         image = Image.fromarray(
             np.arange(4 * 4 * 3, dtype=np.uint8).reshape(4, 4, 3), mode="RGB"
         )

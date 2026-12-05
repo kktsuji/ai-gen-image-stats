@@ -163,7 +163,7 @@ def get_train_transforms(
     rotation_degrees: int = 0,
     normalize: Optional[str] = None,
     vertical_flip: bool = False,
-    rotation_90: bool = False,
+    rotate90: bool = False,
     color_jitter_params: Optional[Dict[str, float]] = None,
 ) -> transforms.Compose:
     """
@@ -182,7 +182,7 @@ def get_train_transforms(
         rotation_degrees: Max rotation degrees (0 = no rotation)
         normalize: Dataset name for normalization ('imagenet', 'cifar10', or None)
         vertical_flip: Whether to apply random vertical flip
-        rotation_90: Whether to rotate by a random multiple of 90 degrees
+        rotate90: Whether to rotate by a random multiple of 90 degrees
         color_jitter_params: brightness / contrast / saturation / hue for the
             color jitter (DEFAULT_COLOR_JITTER when None)
 
@@ -200,7 +200,7 @@ def get_train_transforms(
     if vertical_flip:
         transform_list.append(transforms.RandomVerticalFlip(p=0.5))
 
-    if rotation_90:
+    if rotate90:
         transform_list.append(RandomRotation90())
 
     if rotation_degrees > 0:

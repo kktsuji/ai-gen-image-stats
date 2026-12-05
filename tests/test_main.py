@@ -645,7 +645,7 @@ class TestClassifierExperimentSetup:
         config["data"]["augmentation"] = {
             "horizontal_flip": True,
             "vertical_flip": True,
-            "rotation_90": True,
+            "rotate90": True,
             "rotation_degrees": 0,
             "color_jitter": {
                 "enabled": True,
@@ -674,7 +674,7 @@ class TestClassifierExperimentSetup:
         assert isinstance(trainer.model, SwinClassifier)
         kwargs = mock_transforms.call_args.kwargs
         assert kwargs["vertical_flip"] is True
-        assert kwargs["rotation_90"] is True
+        assert kwargs["rotate90"] is True
         assert kwargs["color_jitter"] is True
         assert kwargs["color_jitter_params"] == {
             "brightness": 0.1,
