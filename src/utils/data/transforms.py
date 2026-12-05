@@ -5,9 +5,10 @@ This module provides common transforms and normalization utilities
 for training generative models and classifiers.
 """
 
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import torch
+from PIL import Image
 from torchvision import transforms
 
 # Common normalization statistics
@@ -118,6 +119,42 @@ def get_base_transforms(
     return transforms.Compose(transform_list)
 
 
+class RandomRotation90:
+    """Rotate by a random multiple of 90 degrees (0, 90, 180 or 270).
+
+    Exact for any image (no interpolation, no filled corners), unlike
+    ``RandomRotation``. The multiple is drawn with ``torch.randint`` so it
+    follows the torch seed. Accepts PIL images and ``[..., H, W]`` tensors.
+    """
+
+    _PIL_OPS = {
+        1: Image.Transpose.ROTATE_90,
+        2: Image.Transpose.ROTATE_180,
+        3: Image.Transpose.ROTATE_270,
+    }
+
+    def __call__(self, img):
+        k = int(torch.randint(0, 4, (1,)).item())
+        if k == 0:
+            return img
+        if isinstance(img, torch.Tensor):
+            return torch.rot90(img, k, dims=(-2, -1))
+        return img.transpose(self._PIL_OPS[k])
+
+    def __repr__(self) -> str:
+        return f"{self.__class__.__name__}()"
+
+
+# Strengths used by get_train_transforms when color_jitter is enabled without
+# explicit values (the historical fixed setting).
+DEFAULT_COLOR_JITTER = {
+    "brightness": 0.2,
+    "contrast": 0.2,
+    "saturation": 0.2,
+    "hue": 0.1,
+}
+
+
 def get_train_transforms(
     image_size: int = 256,
     crop_size: int = 224,
@@ -125,9 +162,17 @@ def get_train_transforms(
     color_jitter: bool = False,
     rotation_degrees: int = 0,
     normalize: Optional[str] = None,
+    vertical_flip: bool = False,
+    rotate90: bool = False,
+    color_jitter_params: Optional[Dict[str, float]] = None,
 ) -> transforms.Compose:
     """
     Get augmentation transforms for training.
+
+    Order: resize, random crop, horizontal flip, vertical flip, 90-degree
+    rotation, free rotation, color jitter, to tensor, normalize. Disabled
+    options add no transform (and draw no random number), so leaving a new
+    option off keeps the transforms of existing configs unchanged.
 
     Args:
         image_size: Size to resize the image to
@@ -136,6 +181,10 @@ def get_train_transforms(
         color_jitter: Whether to apply color jittering
         rotation_degrees: Max rotation degrees (0 = no rotation)
         normalize: Dataset name for normalization ('imagenet', 'cifar10', or None)
+        vertical_flip: Whether to apply random vertical flip
+        rotate90: Whether to rotate by a random multiple of 90 degrees
+        color_jitter_params: brightness / contrast / saturation / hue for the
+            color jitter (DEFAULT_COLOR_JITTER when None)
 
     Returns:
         Composed transforms
@@ -148,16 +197,25 @@ def get_train_transforms(
     if horizontal_flip:
         transform_list.append(transforms.RandomHorizontalFlip(p=0.5))
 
+    if vertical_flip:
+        transform_list.append(transforms.RandomVerticalFlip(p=0.5))
+
+    if rotate90:
+        transform_list.append(RandomRotation90())
+
     if rotation_degrees > 0:
         transform_list.append(transforms.RandomRotation(degrees=rotation_degrees))
 
     if color_jitter:
+        params = (
+            DEFAULT_COLOR_JITTER if color_jitter_params is None else color_jitter_params
+        )
         transform_list.append(
             transforms.ColorJitter(
-                brightness=0.2,
-                contrast=0.2,
-                saturation=0.2,
-                hue=0.1,
+                brightness=params["brightness"],
+                contrast=params["contrast"],
+                saturation=params["saturation"],
+                hue=params["hue"],
             )
         )
 

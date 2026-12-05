@@ -12,6 +12,7 @@ import yaml
 
 from src.experiments.classifier.config import (
     get_model_specific_config,
+    validate_augmentation_section,
     validate_balancing_section,
     validate_config,
     validate_contrast_class,
@@ -83,11 +84,155 @@ class TestGetModelSpecificConfig:
 
     def test_all_supported_models(self):
         """Test that all supported models have configurations."""
-        supported_models = ["resnet50", "resnet101", "resnet152", "inceptionv3"]
+        supported_models = [
+            "resnet50",
+            "resnet101",
+            "resnet152",
+            "inceptionv3",
+            "swin_t",
+        ]
 
         for model in supported_models:
             config = get_model_specific_config(model)
             assert isinstance(config, dict)
+
+    def test_swin_t_config(self):
+        config = get_model_specific_config("swin_t")
+        assert config["data"]["crop_size"] == 224
+        assert config["data"]["normalize"] == "imagenet"
+
+
+@pytest.mark.unit
+class TestValidateAugmentationSection:
+    """data.augmentation: types of present keys, color jitter strengths."""
+
+    def test_existing_style_section_passes(self):
+        validate_augmentation_section(
+            {
+                "horizontal_flip": True,
+                "rotation_degrees": 0,
+                "color_jitter": {
+                    "enabled": False,
+                    "brightness": 0.2,
+                    "contrast": 0.2,
+                    "saturation": 0.2,
+                    "hue": 0.1,
+                },
+            }
+        )
+
+    def test_strong_augmentation_passes(self):
+        validate_augmentation_section(
+            {
+                "horizontal_flip": True,
+                "vertical_flip": True,
+                "rotate90": True,
+                "rotation_degrees": 0,
+                "color_jitter": {
+                    "enabled": True,
+                    "brightness": 0.2,
+                    "contrast": 0.2,
+                    "saturation": 0.0,
+                    "hue": 0.0,
+                },
+            }
+        )
+
+    def test_enabled_without_strengths_passes(self):
+        validate_augmentation_section({"color_jitter": {"enabled": True}})
+        validate_augmentation_section({"color_jitter": True})
+        validate_augmentation_section({})
+
+    @pytest.mark.parametrize(
+        "augmentation, error, match",
+        [
+            ("flip", ValueError, "must be a mapping"),
+            (
+                {"horzontal_flip": True},
+                ValueError,
+                r"Unexpected data.augmentation keys: \['horzontal_flip'\]",
+            ),
+            (
+                {"color_jitter": {"enabled": False, "strength": 0.1}},
+                ValueError,
+                r"Unexpected data.augmentation.color_jitter keys: \['strength'\]",
+            ),
+            ({"vertical_flip": 1}, ValueError, "vertical_flip must be a boolean"),
+            ({"rotate90": "yes"}, ValueError, "rotate90 must be a boolean"),
+            ({"horizontal_flip": None}, ValueError, "horizontal_flip"),
+            ({"rotation_degrees": -5}, ValueError, "rotation_degrees"),
+            ({"color_jitter": 0.2}, ValueError, "mapping or boolean"),
+            ({"color_jitter": {"enabled": "on"}}, ValueError, "enabled"),
+            (
+                {"color_jitter": {"enabled": True, "brightness": 0.2}},
+                ValueError,
+                "give all of",
+            ),
+            (
+                {
+                    "color_jitter": {
+                        "enabled": True,
+                        "brightness": -0.1,
+                        "contrast": 0.2,
+                        "saturation": 0.0,
+                        "hue": 0.0,
+                    }
+                },
+                ValueError,
+                "brightness must be a non-negative number",
+            ),
+            (
+                {
+                    "color_jitter": {
+                        "enabled": True,
+                        "brightness": 0.2,
+                        "contrast": 0.2,
+                        "saturation": 0.0,
+                        "hue": 0.6,
+                    }
+                },
+                ValueError,
+                "hue must be at most 0.5",
+            ),
+        ],
+    )
+    def test_invalid(self, augmentation, error, match):
+        with pytest.raises(error, match=match):
+            validate_augmentation_section(augmentation)
+
+    def test_disabled_jitter_strengths_not_checked(self):
+        validate_augmentation_section(
+            {"color_jitter": {"enabled": False, "brightness": 0.2}}
+        )
+
+    def test_validate_config_rejects_bad_augmentation(self):
+        config = get_v2_default_config()
+        config["data"]["augmentation"]["vertical_flip"] = "yes"
+        with pytest.raises(ValueError, match="vertical_flip must be a boolean"):
+            validate_config(config)
+
+    def test_validate_config_accepts_swin_t(self):
+        config = get_v2_default_config()
+        config["model"]["architecture"]["name"] = "swin_t"
+        validate_config(config)
+
+
+@pytest.mark.unit
+class TestValidateTrainableLayers:
+    """model.initialization.trainable_layers: null or a list of strings."""
+
+    @pytest.mark.parametrize("value", [None, [], ["layer4*"], ["merge4", "stage4"]])
+    def test_valid(self, value):
+        config = get_v2_default_config()
+        config["model"]["initialization"]["trainable_layers"] = value
+        validate_config(config)
+
+    @pytest.mark.parametrize("value", ["stage4", ["stage4", 4], [""], {"a": 1}])
+    def test_invalid(self, value):
+        config = get_v2_default_config()
+        config["model"]["initialization"]["trainable_layers"] = value
+        with pytest.raises(ValueError, match="trainable_layers must be null or a list"):
+            validate_config(config)
 
 
 # ============================================================================

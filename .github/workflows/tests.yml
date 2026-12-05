@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   unit-and-component-tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # .python-version (3.13.12) has no build for ubuntu-latest (26.04)
 
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +51,7 @@ jobs:
 
   integration-tests:
     needs: unit-and-component-tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # .python-version (3.13.12) has no build for ubuntu-latest (26.04)
     timeout-minutes: 15
 
     steps:

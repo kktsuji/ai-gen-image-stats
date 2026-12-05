@@ -16,6 +16,7 @@ from src.utils.data.transforms import (
     CIFAR10_STD,
     IMAGENET_MEAN,
     IMAGENET_STD,
+    RandomRotation90,
     clamp_image,
     denormalize_image,
     get_base_transforms,
@@ -199,6 +200,74 @@ class TestGetTrainTransforms:
         # This test mainly checks that the function works without augmentations
         output = transform(sample_image)
         assert isinstance(output, torch.Tensor)
+
+
+@pytest.mark.unit
+class TestStrongAugmentation:
+    """vertical_flip, rotate90 and configurable color jitter."""
+
+    def test_disabled_options_add_no_transform(self):
+        names = [
+            type(t).__name__
+            for t in get_train_transforms(horizontal_flip=True).transforms
+        ]
+        assert names == ["Resize", "RandomCrop", "RandomHorizontalFlip", "ToTensor"]
+
+    def test_order_with_every_option(self):
+        transform = get_train_transforms(
+            horizontal_flip=True,
+            vertical_flip=True,
+            rotate90=True,
+            rotation_degrees=10,
+            color_jitter=True,
+            color_jitter_params={
+                "brightness": 0.1,
+                "contrast": 0.3,
+                "saturation": 0.0,
+                "hue": 0.0,
+            },
+        )
+        names = [type(t).__name__ for t in transform.transforms]
+        assert names == [
+            "Resize",
+            "RandomCrop",
+            "RandomHorizontalFlip",
+            "RandomVerticalFlip",
+            "RandomRotation90",
+            "RandomRotation",
+            "ColorJitter",
+            "ToTensor",
+        ]
+        jitter = transform.transforms[6]
+        assert jitter.brightness == (0.9, 1.1)
+        assert jitter.contrast == (0.7, 1.3)
+        assert jitter.saturation is None
+        assert jitter.hue is None
+
+    def test_color_jitter_default_strengths(self):
+        transform = get_train_transforms(horizontal_flip=False, color_jitter=True)
+        jitter = transform.transforms[2]
+        assert jitter.brightness == (0.8, 1.2)
+        assert jitter.hue == (-0.1, 0.1)
+
+    def test_rotate90_pil_matches_tensor_and_covers_all_angles(self):
+        image = Image.fromarray(
+            np.arange(4 * 4 * 3, dtype=np.uint8).reshape(4, 4, 3), mode="RGB"
+        )
+        tensor = transforms.ToTensor()(image)
+        rotate = RandomRotation90()
+        seen = set()
+        for seed in range(40):
+            torch.manual_seed(seed)
+            out_pil = transforms.ToTensor()(rotate(image))
+            torch.manual_seed(seed)
+            out_tensor = rotate(tensor)
+            torch.testing.assert_close(out_pil, out_tensor)
+            for k in range(4):
+                if torch.equal(out_tensor, torch.rot90(tensor, k, dims=(-2, -1))):
+                    seen.add(k)
+        assert seen == {0, 1, 2, 3}
+        assert repr(rotate) == "RandomRotation90()"
 
 
 @pytest.mark.unit
