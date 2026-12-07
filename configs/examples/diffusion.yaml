@@ -122,6 +122,8 @@ data:
   # Augmentation: Data augmentation settings
   augmentation:
     horizontal_flip: true # Random horizontal flip
+    vertical_flip: false # Optional (false when absent): random vertical flip
+    rotate90: false # Optional (false when absent): random multiple of 90 degrees (exact, no black corners)
     rotation_degrees: 15 # Random rotation (0 to disable)
     color_jitter: # Color jitter augmentation
       enabled: false # Enable color jitter

@@ -261,11 +261,20 @@ def get_diffusion_transforms(
     rotation_degrees: int = 0,
     color_jitter: bool = False,
     color_jitter_strength: float = 0.1,
+    vertical_flip: bool = False,
+    rotate90: bool = False,
 ) -> transforms.Compose:
     """
     Get transforms for diffusion model training.
 
     Normalizes to [-1, 1] range to match the diffusion process.
+
+    Order: resize, center crop, horizontal flip, vertical flip, rotation by a random
+    multiple of 90 degrees, free rotation, color jitter, to tensor, normalize. Disabled
+    options add no transform, so the defaults give the same transforms (and random
+    draws) as before ``vertical_flip`` and ``rotate90`` existed. Vertical flip and
+    90-degree rotation are exact (no interpolation, no fill), unlike ``rotation_degrees``,
+    whose rotated corners are filled with black.
 
     Args:
         image_size: Size to resize images to (typically 64, 128, or 256)
@@ -273,6 +282,8 @@ def get_diffusion_transforms(
         rotation_degrees: Max rotation degrees (0 = no rotation)
         color_jitter: Whether to apply color jittering
         color_jitter_strength: Brightness/contrast jitter strength
+        vertical_flip: Whether to apply random vertical flip
+        rotate90: Whether to rotate by a random multiple of 90 degrees
 
     Returns:
         Composed transforms
@@ -284,6 +295,12 @@ def get_diffusion_transforms(
 
     if horizontal_flip:
         transform_list.append(transforms.RandomHorizontalFlip(p=0.5))
+
+    if vertical_flip:
+        transform_list.append(transforms.RandomVerticalFlip(p=0.5))
+
+    if rotate90:
+        transform_list.append(RandomRotation90())
 
     if rotation_degrees > 0:
         transform_list.append(transforms.RandomRotation(rotation_degrees))

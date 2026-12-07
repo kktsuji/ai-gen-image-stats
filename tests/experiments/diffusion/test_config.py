@@ -336,6 +336,20 @@ class TestValidateConfig:
         ):
             validate_config(config)
 
+    @pytest.mark.parametrize("key", ["vertical_flip", "rotate90"])
+    def test_flip_and_rotate90_optional_booleans(self, key):
+        """vertical_flip / rotate90 may be absent or boolean, nothing else."""
+        config = _make_valid_config()
+        config["data"]["augmentation"].pop(key, None)
+        validate_config(config)
+        config["data"]["augmentation"][key] = True
+        validate_config(config)
+        config["data"]["augmentation"][key] = "yes"
+        with pytest.raises(
+            ValueError, match=f"data.augmentation.{key} must be a boolean"
+        ):
+            validate_config(config)
+
     def test_conditional_requires_labels(self):
         """Test validation for conditional generation (V2)."""
         config = _make_valid_config()

@@ -337,6 +337,36 @@ class TestGetDiffusionTransforms:
         output = transform(sample_image)
         assert output.shape == (3, 64, 64)
 
+    def test_diffusion_defaults_add_no_vflip_or_rotate90(self):
+        names = [type(t).__name__ for t in get_diffusion_transforms().transforms]
+        assert "RandomVerticalFlip" not in names
+        assert "RandomRotation90" not in names
+
+    def test_diffusion_vflip_and_rotate90_order(self):
+        transform = get_diffusion_transforms(
+            vertical_flip=True, rotate90=True, rotation_degrees=15
+        )
+        names = [type(t).__name__ for t in transform.transforms]
+        assert names.index("RandomHorizontalFlip") < names.index("RandomVerticalFlip")
+        assert names.index("RandomVerticalFlip") < names.index("RandomRotation90")
+        assert names.index("RandomRotation90") < names.index("RandomRotation")
+
+    def test_diffusion_rotate90_keeps_pixels(self):
+        # Exact: only a permutation of the pixels, no filled corners
+        img = Image.fromarray(
+            np.arange(40 * 40 * 3, dtype=np.uint8).reshape(40, 40, 3) % 251 + 1
+        )
+        transform = get_diffusion_transforms(
+            image_size=40, horizontal_flip=False, vertical_flip=True, rotate90=True
+        )
+        ref = get_diffusion_transforms(image_size=40, horizontal_flip=False)(img)
+        assert isinstance(ref, torch.Tensor)
+        torch.manual_seed(0)
+        for _ in range(8):
+            out = transform(img)
+            assert isinstance(out, torch.Tensor)
+            assert torch.equal(out.flatten().sort().values, ref.flatten().sort().values)
+
 
 @pytest.mark.unit
 class TestGetDiffusionValTransforms:

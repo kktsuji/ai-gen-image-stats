@@ -243,6 +243,10 @@ def _validate_data_config(config: Dict[str, Any]) -> None:
             raise ValueError(
                 "data.augmentation.rotation_degrees must be a non-negative number"
             )
+    # Optional (false when absent, for older configs); booleans when given
+    for key in ("vertical_flip", "rotate90"):
+        if key in aug and not isinstance(aug[key], bool):
+            raise ValueError(f"data.augmentation.{key} must be a boolean")
 
 
 def _validate_balancing_config(balancing: Dict[str, Any]) -> None:
