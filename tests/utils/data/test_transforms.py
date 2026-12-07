@@ -352,7 +352,9 @@ class TestGetDiffusionTransforms:
         assert names.index("RandomRotation90") < names.index("RandomRotation")
 
     def test_diffusion_rotate90_keeps_pixels(self):
-        # Exact: only a permutation of the pixels, no filled corners
+        # Exact: only a permutation of the pixels, no filled corners. Every pixel
+        # value is 1..251 (never 0), so a black (0) filled corner would change the
+        # sorted values.
         img = Image.fromarray(
             np.arange(40 * 40 * 3, dtype=np.uint8).reshape(40, 40, 3) % 251 + 1
         )
@@ -362,10 +364,13 @@ class TestGetDiffusionTransforms:
         ref = get_diffusion_transforms(image_size=40, horizontal_flip=False)(img)
         assert isinstance(ref, torch.Tensor)
         torch.manual_seed(0)
+        changed = 0
         for _ in range(8):
             out = transform(img)
             assert isinstance(out, torch.Tensor)
             assert torch.equal(out.flatten().sort().values, ref.flatten().sort().values)
+            changed += not torch.equal(out, ref)
+        assert changed > 0  # the flips/rotations were actually applied
 
 
 @pytest.mark.unit

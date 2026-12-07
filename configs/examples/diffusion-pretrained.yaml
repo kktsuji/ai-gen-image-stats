@@ -118,6 +118,8 @@ data:
 
   augmentation:
     horizontal_flip: true
+    vertical_flip: false # Optional (false when absent): random vertical flip
+    rotate90: false # Optional (false when absent): random multiple of 90 degrees (exact, no black corners)
     rotation_degrees: 15
     color_jitter:
       enabled: false
