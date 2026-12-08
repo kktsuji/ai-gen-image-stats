@@ -234,14 +234,71 @@ def _validate_data_config(config: Dict[str, Any]) -> None:
     if "balancing" in data:
         _validate_balancing_config(data["balancing"])
 
-    aug = data["augmentation"]
-    if "rotation_degrees" in aug:
+    _validate_augmentation_config(data["augmentation"])
+
+
+# Keys of data.augmentation. vertical_flip and rotate90 are optional (false when
+# absent, so older configs stay valid); the others are read unconditionally by
+# the training setup and are required.
+DIFFUSION_AUGMENTATION_KEYS = {
+    "horizontal_flip",
+    "vertical_flip",
+    "rotate90",
+    "rotation_degrees",
+    "color_jitter",
+}
+REQUIRED_AUGMENTATION_KEYS = ("horizontal_flip", "rotation_degrees", "color_jitter")
+
+
+def _validate_augmentation_config(aug: Any) -> None:
+    """Validate data.augmentation (a misspelled key is an error, not ignored)."""
+    if not isinstance(aug, dict):
+        raise ValueError("data.augmentation must be a mapping")
+    unexpected = set(aug) - DIFFUSION_AUGMENTATION_KEYS
+    if unexpected:
+        raise ValueError(
+            f"Unexpected data.augmentation keys: {sorted(unexpected)}. "
+            f"Allowed: {sorted(DIFFUSION_AUGMENTATION_KEYS)}"
+        )
+    for key in REQUIRED_AUGMENTATION_KEYS:
+        if key not in aug:
+            raise KeyError(f"Missing required config key: data.augmentation.{key}")
+    for key in ("horizontal_flip", "vertical_flip", "rotate90"):
+        if key in aug and not isinstance(aug[key], bool):
+            raise ValueError(f"data.augmentation.{key} must be a boolean")
+    rotation = aug["rotation_degrees"]
+    if (
+        isinstance(rotation, bool)
+        or not isinstance(rotation, (int, float))
+        or rotation < 0
+    ):
+        raise ValueError(
+            "data.augmentation.rotation_degrees must be a non-negative number"
+        )
+    jitter = aug["color_jitter"]
+    if not isinstance(jitter, dict):
+        raise ValueError("data.augmentation.color_jitter must be a mapping")
+    unexpected = set(jitter) - {"enabled", "strength"}
+    if unexpected:
+        raise ValueError(
+            f"Unexpected data.augmentation.color_jitter keys: {sorted(unexpected)}. "
+            "Allowed: ['enabled', 'strength']"
+        )
+    if "enabled" not in jitter:
+        raise KeyError(
+            "Missing required config key: data.augmentation.color_jitter.enabled"
+        )
+    if not isinstance(jitter["enabled"], bool):
+        raise ValueError("data.augmentation.color_jitter.enabled must be a boolean")
+    if "strength" in jitter:
+        strength = jitter["strength"]
         if (
-            not isinstance(aug["rotation_degrees"], (int, float))
-            or aug["rotation_degrees"] < 0
+            isinstance(strength, bool)
+            or not isinstance(strength, (int, float))
+            or strength < 0
         ):
             raise ValueError(
-                "data.augmentation.rotation_degrees must be a non-negative number"
+                "data.augmentation.color_jitter.strength must be a non-negative number"
             )
 
 

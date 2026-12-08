@@ -1041,6 +1041,10 @@ def setup_experiment_diffusion(config: Dict[str, Any]) -> None:
             rotation_degrees=augmentation_config["rotation_degrees"],
             color_jitter=color_jitter_config["enabled"],
             color_jitter_strength=color_jitter_config.get("strength", 0.1),
+            # Exception to the no-defaults rule (as the classifier): false when absent,
+            # so older configs give the same transforms.
+            vertical_flip=augmentation_config.get("vertical_flip", False),
+            rotate90=augmentation_config.get("rotate90", False),
         )
         val_transform = get_diffusion_val_transforms(image_size=image_size)
 

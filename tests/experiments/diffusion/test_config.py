@@ -336,6 +336,65 @@ class TestValidateConfig:
         ):
             validate_config(config)
 
+    @pytest.mark.parametrize("key", ["rotate_90", "vflip", "rotation"])
+    def test_augmentation_unexpected_key(self, key):
+        """A misspelled augmentation key is an error, not silently ignored."""
+        config = _make_valid_config()
+        config["data"]["augmentation"][key] = True
+        with pytest.raises(ValueError, match="Unexpected data.augmentation keys"):
+            validate_config(config)
+
+    @pytest.mark.parametrize(
+        "key", ["horizontal_flip", "rotation_degrees", "color_jitter"]
+    )
+    def test_augmentation_required_key(self, key):
+        config = _make_valid_config()
+        del config["data"]["augmentation"][key]
+        with pytest.raises(KeyError, match=f"data.augmentation.{key}"):
+            validate_config(config)
+
+    @pytest.mark.parametrize(
+        "update, match",
+        [
+            ({"horizontal_flip": "no"}, "horizontal_flip must be a boolean"),
+            ({"rotation_degrees": True}, "rotation_degrees must be a non-negative"),
+            ({"color_jitter": True}, "color_jitter must be a mapping"),
+            ({"color_jitter": {"enabled": "yes"}}, "enabled must be a boolean"),
+            ({"color_jitter": {"enabled": True, "strength": -1}}, "strength must be"),
+            ({"color_jitter": {"enabled": True, "hue": 0.1}}, "Unexpected"),
+        ],
+    )
+    def test_augmentation_invalid_values(self, update, match):
+        config = _make_valid_config()
+        config["data"]["augmentation"].update(update)
+        with pytest.raises(ValueError, match=match):
+            validate_config(config)
+
+    def test_color_jitter_enabled_required(self):
+        config = _make_valid_config()
+        config["data"]["augmentation"]["color_jitter"] = {"strength": 0.1}
+        with pytest.raises(KeyError, match="color_jitter.enabled"):
+            validate_config(config)
+
+    def test_color_jitter_strength_optional(self):
+        config = _make_valid_config()
+        config["data"]["augmentation"]["color_jitter"] = {"enabled": False}
+        validate_config(config)
+
+    @pytest.mark.parametrize("key", ["vertical_flip", "rotate90"])
+    def test_flip_and_rotate90_optional_booleans(self, key):
+        """vertical_flip / rotate90 may be absent or boolean, nothing else."""
+        config = _make_valid_config()
+        config["data"]["augmentation"].pop(key, None)
+        validate_config(config)
+        config["data"]["augmentation"][key] = True
+        validate_config(config)
+        config["data"]["augmentation"][key] = "yes"
+        with pytest.raises(
+            ValueError, match=f"data.augmentation.{key} must be a boolean"
+        ):
+            validate_config(config)
+
     def test_conditional_requires_labels(self):
         """Test validation for conditional generation (V2)."""
         config = _make_valid_config()
