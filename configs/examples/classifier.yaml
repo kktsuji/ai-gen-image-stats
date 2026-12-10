@@ -153,6 +153,7 @@ data:
     upsampling:
       enabled: false
       target_ratio: 1.0 # 1.0 = every class up to the largest class count
+      add_samples: null # optional: add this many duplicates of the smallest class instead (target_ratio must then be null)
 
   # Synthetic augmentation: use sample-selection output as additional training data
   synthetic_augmentation:
