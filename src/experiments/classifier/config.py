@@ -194,6 +194,8 @@ def validate_balancing_section(
     The up/downsampling strategies are multi-class aware (see
     ``src.utils.data.balancing``); ``target_ratio`` is the ratio of each
     minority class to the largest (upsampling) or smallest (downsampling) class.
+    ``upsampling.add_samples`` (optional, null = unused) instead adds that many
+    duplicated samples of the smallest class; it excludes ``target_ratio``.
 
     Args:
         balancing: The data.balancing config mapping.
@@ -304,7 +306,10 @@ def validate_balancing_section(
             section = balancing[strategy]
             if not isinstance(section, dict):
                 raise ValueError(f"data.balancing.{strategy} must be a mapping")
-            unexpected = set(section) - {"enabled", "target_ratio"}
+            allowed = {"enabled", "target_ratio"}
+            if strategy == "upsampling":
+                allowed.add("add_samples")
+            unexpected = set(section) - allowed
             if unexpected:
                 raise ValueError(
                     f"Unexpected data.balancing.{strategy} keys: {sorted(unexpected)}"
@@ -317,6 +322,18 @@ def validate_balancing_section(
                     raise ValueError(
                         f"data.balancing.{strategy}.target_ratio must be a positive "
                         "number in (0, 1.0]"
+                    )
+            if section.get("add_samples") is not None:
+                n = section["add_samples"]
+                if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+                    raise ValueError(
+                        "data.balancing.upsampling.add_samples must be a positive "
+                        "integer or null"
+                    )
+                if section.get("target_ratio") is not None:
+                    raise ValueError(
+                        "data.balancing.upsampling: set either target_ratio or "
+                        "add_samples, not both (the other must be null)"
                     )
 
 
