@@ -323,6 +323,18 @@ def validate_balancing_section(
                         f"data.balancing.{strategy}.target_ratio must be a positive "
                         "number in (0, 1.0]"
                     )
+            # An explicit null target_ratio leaves the loader nothing to balance with
+            # (an absent key means 1.0), unless add_samples takes its place.
+            if (
+                section.get("enabled")
+                and "target_ratio" in section
+                and section["target_ratio"] is None
+                and section.get("add_samples") is None
+            ):
+                raise ValueError(
+                    f"data.balancing.{strategy} is enabled with target_ratio null"
+                    + (" and no add_samples" if strategy == "upsampling" else "")
+                )
             if section.get("add_samples") is not None:
                 n = section["add_samples"]
                 if isinstance(n, bool) or not isinstance(n, int) or n < 1:
