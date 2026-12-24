@@ -490,3 +490,166 @@ class TestEndToEnd:
     def test_main_rejects_bad_jobs(self, tmp_path):
         with pytest.raises(SystemExit):
             rc.main([str(tmp_path), "--jobs", "0"])
+
+
+# Like FAKE_PYTHON, but also writes three checkpoint files, as a classifier run does.
+FAKE_PYTHON_CKPT = FAKE_PYTHON.replace(
+    '(out / "reports").mkdir(parents=True, exist_ok=True)\n',
+    '(out / "reports").mkdir(parents=True, exist_ok=True)\n'
+    '(out / "checkpoints").mkdir(parents=True, exist_ok=True)\n'
+    'for name in ("best_model.pth", "checkpoint_epoch_1.pth", "final_model.pth"):\n'
+    '    (out / "checkpoints" / name).write_bytes(name.encode() + str(out).encode())\n',
+)
+
+
+@pytest.fixture
+def fake_python_ckpt(tmp_path):
+    path = tmp_path / "fake_python_ckpt"
+    path.write_text(FAKE_PYTHON_CKPT)
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
+def _run_with(campaign, python, **kwargs):
+    orig = rc.run_one
+    with patch.object(
+        rc,
+        "run_one",
+        side_effect=lambda c, r, k, **kw: orig(c, r, k, python=python, **kw),
+    ):
+        return rc.run_campaign(campaign, **kwargs)
+
+
+@pytest.mark.unit
+class TestRemoveAfterDone:
+    PATTERNS = ["checkpoints/best_model.pth", "checkpoints/checkpoint_epoch_*.pth"]
+
+    def _campaign(self, tmp_path, patterns=None):
+        sweep = _sweep()
+        if patterns is not None:
+            sweep["remove_after_done"] = patterns
+        return _make_campaign(tmp_path, sweep)
+
+    def test_removes_matches_and_logs_hashes(self, tmp_path, fake_python_ckpt):
+        campaign = self._campaign(tmp_path, self.PATTERNS)
+        summary = _run_with(campaign, fake_python_ckpt, only="knn-rn50", jobs=2)
+        assert summary["succeeded"] == 4
+        out = campaign / "runs/split0/ad-frozen/ad-knn-rn50/seed0"
+        assert (out / "checkpoints/final_model.pth").exists()
+        assert (out / "reports/evaluation.json").exists()
+        assert not (out / "checkpoints/best_model.pth").exists()
+        assert not (out / "checkpoints/checkpoint_epoch_1.pth").exists()
+
+        import csv
+        import hashlib
+
+        rows = list(csv.DictReader((campaign / "reports/removed_files.csv").open()))
+        assert len(rows) == 8  # 2 files x 4 runs
+        row = next(
+            r
+            for r in rows
+            if r["path"]
+            == "runs/split0/ad-frozen/ad-knn-rn50/seed0/checkpoints/best_model.pth"
+        )
+        expected = b"best_model.pth" + str(out.resolve()).encode()
+        assert row["sha256"] == hashlib.sha256(expected).hexdigest()
+        assert int(row["bytes"]) == len(expected)
+        assert row["run"] == "runs/split0/ad-frozen/ad-knn-rn50/seed0"
+
+    def test_failed_run_keeps_everything(self, tmp_path):
+        campaign = self._campaign(tmp_path, self.PATTERNS)
+        _, runs = rc.load_campaign(campaign)
+        run = runs[0]
+        out = campaign.resolve() / run.output_dir
+        (out / "checkpoints").mkdir(parents=True)
+        (out / "checkpoints/best_model.pth").write_bytes(b"x")
+
+        def fail(cmd, **kwargs):
+            (out / "reports").mkdir(parents=True, exist_ok=True)
+            (out / "reports/evaluation.json").write_text("{}")
+            return subprocess.CompletedProcess(cmd, 1)
+
+        with patch.object(rc.subprocess, "run", side_effect=fail):
+            ok = rc.run_one(
+                campaign.resolve(),
+                run,
+                ["data.split_file"],
+                done_marker="reports/evaluation.json",
+                remove_after_done=self.PATTERNS,
+            )
+        assert not ok
+        assert (out / "checkpoints/best_model.pth").exists()
+        assert not (campaign / "reports/removed_files.csv").exists()
+
+    def test_success_without_marker_keeps_files(self, tmp_path):
+        campaign = self._campaign(tmp_path, self.PATTERNS)
+        _, runs = rc.load_campaign(campaign)
+        run = runs[0]
+        out = campaign.resolve() / run.output_dir
+        (out / "checkpoints").mkdir(parents=True)
+        (out / "checkpoints/best_model.pth").write_bytes(b"x")
+        with patch.object(rc.subprocess, "run", side_effect=_fake_process(0)):
+            ok = rc.run_one(
+                campaign.resolve(),
+                run,
+                ["data.split_file"],
+                done_marker="reports/evaluation.json",
+                remove_after_done=self.PATTERNS,
+            )
+        assert ok
+        assert (out / "checkpoints/best_model.pth").exists()
+
+    def test_absent_key_removes_nothing(self, tmp_path, fake_python_ckpt):
+        campaign = self._campaign(tmp_path)
+        _run_with(campaign, fake_python_ckpt, only="knn-rn50")
+        out = campaign / "runs/split0/ad-frozen/ad-knn-rn50/seed0/checkpoints"
+        assert sorted(p.name for p in out.iterdir()) == [
+            "best_model.pth",
+            "checkpoint_epoch_1.pth",
+            "final_model.pth",
+        ]
+        assert not (campaign / "reports/removed_files.csv").exists()
+
+    def test_never_removes_marker_dirs_or_symlinks(self, tmp_path):
+        campaign = self._campaign(tmp_path)
+        _, runs = rc.load_campaign(campaign)
+        run = runs[0]
+        out = campaign.resolve() / run.output_dir
+        (out / "reports").mkdir(parents=True)
+        (out / "reports/evaluation.json").write_text("{}")
+        (out / "checkpoints/sub").mkdir(parents=True)
+        target = tmp_path / "elsewhere.pth"
+        target.write_bytes(b"keep")
+        (out / "checkpoints/link.pth").symlink_to(target)
+        (out / "checkpoints/a.pth").write_bytes(b"a")
+        n = rc.remove_outputs(
+            campaign.resolve(),
+            run,
+            ["reports/*", "checkpoints/*"],
+            "reports/evaluation.json",
+        )
+        assert n == 1
+        assert (out / "reports/evaluation.json").exists()
+        assert (out / "checkpoints/sub").is_dir()
+        assert (out / "checkpoints/link.pth").is_symlink() and target.exists()
+        assert not (out / "checkpoints/a.pth").exists()
+
+    def test_removal_error_does_not_fail_run(self, tmp_path):
+        campaign = self._campaign(tmp_path, self.PATTERNS)
+        _, runs = rc.load_campaign(campaign)
+        run = runs[0]
+        out = campaign.resolve() / run.output_dir
+        (out / "reports").mkdir(parents=True)
+        (out / "reports/evaluation.json").write_text("{}")
+        with (
+            patch.object(rc.subprocess, "run", side_effect=_fake_process(0)),
+            patch.object(rc, "remove_outputs", side_effect=OSError("denied")),
+        ):
+            ok = rc.run_one(
+                campaign.resolve(),
+                run,
+                ["data.split_file"],
+                done_marker="reports/evaluation.json",
+                remove_after_done=self.PATTERNS,
+            )
+        assert ok

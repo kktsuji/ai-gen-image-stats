@@ -43,15 +43,23 @@ stage ``sweep-train.yaml`` and a stage that uses its outputs, ``sweep.yaml``);
 the sweep files, because the stored per-run configs are keyed by condition
 name only; ``load_campaign`` rejects a name that another sweep file also uses.
 
-Strict validation, mirroring ``scripts/pipeline_config.py``: every field is
-required and override keys must exist in the base config.
+Optional field ``remove_after_done``: glob patterns relative to a run's output
+dir (e.g. ``[checkpoints/best_model.pth, checkpoints/checkpoint_epoch_*.pth]``).
+After a run succeeds and its done marker exists, the driver deletes the regular
+files they match (never the done marker), recording each file's SHA-256 in
+``<campaign>/reports/removed_files.csv`` first. It keeps the storage peak of a
+long sweep down when the experiment writes files that nothing downstream reads.
+
+Strict validation, mirroring ``scripts/pipeline_config.py``: every field except
+``remove_after_done`` is required and override keys must exist in the base config.
 """
 
 import copy
+import fnmatch
 import itertools
 import string
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List
 
 from src.utils.cli import dot_notation_to_dict, validate_override_keys
@@ -156,6 +164,31 @@ def _format_fields(template: str, name: str) -> set:
     return fields
 
 
+def validate_remove_after_done(patterns: Any, done_marker: str) -> None:
+    """Check the optional ``remove_after_done`` patterns of a sweep.
+
+    Raises:
+        ValueError: If it is not a non-empty list of relative patterns inside the
+            run's output dir, or a pattern would match the done marker.
+    """
+    where = "sweep.remove_after_done"
+    if not isinstance(patterns, list) or not patterns:
+        raise ValueError(f"{where} must be a non-empty list of glob patterns")
+    for pattern in patterns:
+        if not isinstance(pattern, str) or not pattern:
+            raise ValueError(f"{where}: patterns must be non-empty strings")
+        parts = PurePosixPath(pattern).parts
+        if pattern.startswith(("/", "\\")) or ".." in parts or "\\" in pattern:
+            raise ValueError(
+                f"{where}: '{pattern}' must be a relative path inside the run's "
+                "output dir (no leading '/', no '..', '/' as separator)"
+            )
+        if fnmatch.fnmatchcase(done_marker, pattern):
+            raise ValueError(
+                f"{where}: '{pattern}' matches the done marker '{done_marker}'"
+            )
+
+
 def validate_sweep(sweep: Dict[str, Any], base: Dict[str, Any]) -> None:
     """Validate a sweep definition against its base config.
 
@@ -185,6 +218,9 @@ def validate_sweep(sweep: Dict[str, Any], base: Dict[str, Any]) -> None:
     seeds = sweep["seeds"]
     seed_key = _non_empty_str(_require(seeds, "key", "sweep.seeds"), "sweep.seeds.key")
     _int_list(_require(seeds, "values", "sweep.seeds"), "sweep.seeds.values")
+
+    if "remove_after_done" in sweep:
+        validate_remove_after_done(sweep["remove_after_done"], sweep["done_marker"])
 
     path_keys = sweep["path_keys"]
     if not isinstance(path_keys, list) or not all(

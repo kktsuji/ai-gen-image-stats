@@ -402,3 +402,39 @@ class TestSplitAxisReserved:
         sweep["name_template"] = "ad-{method}-{backbone}-{split}"
         with pytest.raises(ValueError, match="'split' is reserved"):
             validate_sweep(sweep, _base())
+
+
+@pytest.mark.unit
+class TestRemoveAfterDone:
+    def test_absent_is_valid(self):
+        validate_sweep(_sweep(), _base())
+
+    def test_valid_patterns(self):
+        sweep = _sweep()
+        sweep["remove_after_done"] = [
+            "checkpoints/best_model.pth",
+            "checkpoints/*_epoch_*.pth",
+        ]
+        validate_sweep(sweep, _base())
+
+    @pytest.mark.parametrize(
+        "value,match",
+        [
+            ([], "non-empty list"),
+            ("checkpoints/*.pth", "non-empty list"),
+            ([""], "non-empty strings"),
+            ([3], "non-empty strings"),
+            (["/tmp/x.pth"], "relative path"),
+            (["../other/x.pth"], "relative path"),
+            (["checkpoints/../../x.pth"], "relative path"),
+            (["checkpoints\\x.pth"], "relative path"),
+            (["reports/*"], "matches the done marker"),
+            (["*"], "matches the done marker"),
+            (["reports/evaluation.json"], "matches the done marker"),
+        ],
+    )
+    def test_invalid(self, value, match):
+        sweep = _sweep()
+        sweep["remove_after_done"] = value
+        with pytest.raises(ValueError, match=match):
+            validate_sweep(sweep, _base())
