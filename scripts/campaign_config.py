@@ -46,8 +46,8 @@ name only; ``load_campaign`` rejects a name that another sweep file also uses.
 Optional field ``remove_after_done``: glob patterns relative to a run's output
 dir (e.g. ``[checkpoints/best_model.pth, checkpoints/checkpoint_epoch_*.pth]``).
 After a run succeeds and its done marker exists, the driver deletes the regular
-files they match (never the done marker), recording each file's SHA-256 in
-``<campaign>/reports/removed_files.csv`` first. It keeps the storage peak of a
+files they match (never the done marker), recording each file's size and
+SHA-256 (taken before deletion) in ``<campaign>/reports/removed_files.csv``. It keeps the storage peak of a
 long sweep down when the experiment writes files that nothing downstream reads.
 
 Strict validation, mirroring ``scripts/pipeline_config.py``: every field except
@@ -178,15 +178,38 @@ def validate_remove_after_done(patterns: Any, done_marker: str) -> None:
         if not isinstance(pattern, str) or not pattern:
             raise ValueError(f"{where}: patterns must be non-empty strings")
         parts = PurePosixPath(pattern).parts
-        if pattern.startswith(("/", "\\")) or ".." in parts or "\\" in pattern:
+        if pattern.startswith("/") or ".." in parts or "\\" in pattern:
             raise ValueError(
                 f"{where}: '{pattern}' must be a relative path inside the run's "
-                "output dir (no leading '/', no '..', '/' as separator)"
+                "output dir (no leading '/', no '..', no '\\'; '/' as separator)"
             )
-        if fnmatch.fnmatchcase(done_marker, pattern):
+        if any(fnmatch.fnmatchcase(done_marker, p) for p in _glob_variants(pattern)):
             raise ValueError(
                 f"{where}: '{pattern}' matches the done marker '{done_marker}'"
             )
+
+
+def _glob_variants(pattern: str) -> set:
+    """``pattern`` plus its forms with each ``**`` segment matching no folder.
+
+    ``fnmatch`` lets ``*`` cross '/', which covers every ``Path.glob`` match of
+    one or more folders, but not ``**`` matching zero folders
+    (``reports/**/evaluation.json`` globs ``reports/evaluation.json``).
+    """
+    variants = {pattern}
+    todo = [pattern]
+    while todo:
+        p = todo.pop()
+        for old, new in (("/**/", "/"), ("**/", "")):
+            i = p.find(old)
+            while i != -1:
+                if old == "/**/" or i == 0 or p[i - 1] == "/":
+                    q = p[:i] + new + p[i + len(old) :]
+                    if q not in variants:
+                        variants.add(q)
+                        todo.append(q)
+                i = p.find(old, i + 1)
+    return variants
 
 
 def validate_sweep(sweep: Dict[str, Any], base: Dict[str, Any]) -> None:

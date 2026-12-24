@@ -948,7 +948,7 @@ The sweep combines named override bundles along one or more axes; the Cartesian 
 | `name_template` | E.g. `ad-{method}-{backbone}__{pool}`; its fields must match the axes          |
 | `axes`          | Per axis, value name → `{dotted.key: value}` overrides                         |
 
-One field is optional: `remove_after_done`, a list of glob patterns relative to a run's output dir (e.g. `[checkpoints/best_model.pth, checkpoints/checkpoint_epoch_*.pth]`). Right after a run succeeds and its done marker exists, the driver deletes the regular files these patterns match, never the done marker, directories or symbolic links. Each file's size and SHA-256 are first appended to `<campaign>/reports/removed_files.csv`. Use it for files that nothing downstream reads, to keep the storage peak of a long sweep down. A failed run keeps all its files.
+One field is optional: `remove_after_done`, a list of glob patterns relative to a run's output dir (e.g. `[checkpoints/best_model.pth, checkpoints/checkpoint_epoch_*.pth]`). Right after a run succeeds and its done marker exists, the driver deletes the regular files these patterns match inside the run's output dir, never the done marker, directories or symbolic links. Each file's size and SHA-256 are taken before deletion and appended to `<campaign>/reports/removed_files.csv`; a file that cannot be removed is logged and left in place, and the other files are still removed. Use it for files that nothing downstream reads, to keep the storage peak of a long sweep down. A failed run keeps all its files.
 
 ```bash
 # Write every per-run config to configs/runs/<condition>/split{N}_seed{S}.yaml, run nothing

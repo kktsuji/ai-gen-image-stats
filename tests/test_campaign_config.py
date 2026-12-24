@@ -427,10 +427,14 @@ class TestRemoveAfterDone:
             (["/tmp/x.pth"], "relative path"),
             (["../other/x.pth"], "relative path"),
             (["checkpoints/../../x.pth"], "relative path"),
-            (["checkpoints\\x.pth"], "relative path"),
+            (["checkpoints\\x.pth"], "no '\\\\'"),
+            (["\\x.pth"], "relative path"),
             (["reports/*"], "matches the done marker"),
             (["*"], "matches the done marker"),
             (["reports/evaluation.json"], "matches the done marker"),
+            (["reports/**/evaluation.json"], "matches the done marker"),
+            (["**/evaluation.json"], "matches the done marker"),
+            (["**/reports/**/*.json"], "matches the done marker"),
         ],
     )
     def test_invalid(self, value, match):
@@ -438,3 +442,8 @@ class TestRemoveAfterDone:
         sweep["remove_after_done"] = value
         with pytest.raises(ValueError, match=match):
             validate_sweep(sweep, _base())
+
+    def test_double_star_elsewhere_is_valid(self):
+        sweep = _sweep()
+        sweep["remove_after_done"] = ["checkpoints/**/*.pth", "**/best_model.pth"]
+        validate_sweep(sweep, _base())

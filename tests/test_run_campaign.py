@@ -653,3 +653,71 @@ class TestRemoveAfterDone:
                 remove_after_done=self.PATTERNS,
             )
         assert ok
+
+    def test_unreadable_file_skipped_others_removed(self, tmp_path):
+        campaign = self._campaign(tmp_path)
+        _, runs = rc.load_campaign(campaign)
+        run = runs[0]
+        out = campaign.resolve() / run.output_dir
+        (out / "checkpoints").mkdir(parents=True)
+        for name in ("a.pth", "b.pth", "c.pth"):
+            (out / "checkpoints" / name).write_bytes(name.encode())
+        orig = rc._sha256
+
+        def flaky(path):
+            if path.name == "b.pth":
+                raise OSError("unreadable")
+            return orig(path)
+
+        with patch.object(rc, "_sha256", side_effect=flaky):
+            n = rc.remove_outputs(
+                campaign.resolve(),
+                run,
+                ["checkpoints/*.pth"],
+                "reports/evaluation.json",
+            )
+        assert n == 2
+        assert (out / "checkpoints/b.pth").exists()
+        assert not (out / "checkpoints/a.pth").exists()
+        assert not (out / "checkpoints/c.pth").exists()
+        import csv
+
+        rows = list(csv.DictReader((campaign / "reports/removed_files.csv").open()))
+        assert [Path(r["path"]).name for r in rows] == ["a.pth", "c.pth"]
+
+    def test_unlink_failure_not_logged(self, tmp_path):
+        campaign = self._campaign(tmp_path)
+        _, runs = rc.load_campaign(campaign)
+        run = runs[0]
+        out = campaign.resolve() / run.output_dir
+        (out / "checkpoints").mkdir(parents=True)
+        (out / "checkpoints/a.pth").write_bytes(b"a")
+        with patch.object(Path, "unlink", side_effect=PermissionError("denied")):
+            n = rc.remove_outputs(
+                campaign.resolve(),
+                run,
+                ["checkpoints/*.pth"],
+                "reports/evaluation.json",
+            )
+        assert n == 0
+        assert (out / "checkpoints/a.pth").exists()
+        assert not (campaign / "reports/removed_files.csv").exists()
+
+    def test_files_under_symlinked_dir_kept(self, tmp_path):
+        campaign = self._campaign(tmp_path)
+        _, runs = rc.load_campaign(campaign)
+        run = runs[0]
+        out = campaign.resolve() / run.output_dir
+        out.mkdir(parents=True)
+        archive = tmp_path / "archive"
+        archive.mkdir()
+        (archive / "best_model.pth").write_bytes(b"keep")
+        (out / "checkpoints").symlink_to(archive, target_is_directory=True)
+        n = rc.remove_outputs(
+            campaign.resolve(),
+            run,
+            ["checkpoints/best_model.pth"],
+            "reports/evaluation.json",
+        )
+        assert n == 0
+        assert (archive / "best_model.pth").exists()

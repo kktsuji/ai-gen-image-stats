@@ -97,43 +97,53 @@ def remove_outputs(
 ) -> int:
     """Delete the regular files of a finished run that match ``patterns``.
 
-    Each file's size and SHA-256 are appended to ``<campaign>/reports/
-    removed_files.csv`` before it is deleted. The done marker, directories and
-    symbolic links are never deleted. Returns the number of files removed.
+    Each file's size and SHA-256 are taken before it is deleted and appended,
+    once it is gone, to ``<campaign>/reports/removed_files.csv``. The done
+    marker, directories, symbolic links and files whose real path lies outside
+    the run's output dir (e.g. under a symlinked folder) are never deleted. A
+    file that cannot be read or deleted is logged and skipped; the others are
+    still processed. Returns the number of files removed.
     """
     out_dir = campaign_dir / run.output_dir
+    real_out = out_dir.resolve()
     marker = (out_dir / done_marker).resolve()
     targets = sorted(
         {
             p
             for pattern in patterns
             for p in out_dir.glob(pattern)
-            if p.is_file() and not p.is_symlink() and p.resolve() != marker
+            if p.is_file()
+            and not p.is_symlink()
+            and p.resolve() != marker
+            and p.resolve().is_relative_to(real_out)
         }
     )
-    if not targets:
-        return 0
-    log = campaign_dir / REMOVED_LOG
-    with _REMOVED_LOCK:
-        log.parent.mkdir(parents=True, exist_ok=True)
-        new_log = not log.exists()
-        with log.open("a", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            if new_log:
-                writer.writerow(REMOVED_FIELDS)
-            for p in targets:
-                writer.writerow(
-                    [
-                        time.strftime("%Y-%m-%dT%H:%M:%S"),
-                        str(run.output_dir),
-                        str(p.relative_to(campaign_dir)),
-                        p.stat().st_size,
-                        _sha256(p),
-                    ]
-                )
-                f.flush()
-                p.unlink()
-    return len(targets)
+    removed = 0
+    for p in targets:
+        try:
+            size, digest = p.stat().st_size, _sha256(p)
+            p.unlink()
+        except OSError as e:
+            logger.error(f"remove_after_done: could not remove {p}: {e}")
+            continue
+        row = [
+            time.strftime("%Y-%m-%dT%H:%M:%S"),
+            str(run.output_dir),
+            str(p.relative_to(campaign_dir)),
+            size,
+            digest,
+        ]
+        log = campaign_dir / REMOVED_LOG
+        with _REMOVED_LOCK:  # only the CSV append is serialized across --jobs
+            log.parent.mkdir(parents=True, exist_ok=True)
+            new_log = not log.exists()
+            with log.open("a", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                if new_log:
+                    writer.writerow(REMOVED_FIELDS)
+                writer.writerow(row)
+        removed += 1
+    return removed
 
 
 def run_one(
