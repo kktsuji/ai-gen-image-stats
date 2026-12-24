@@ -207,6 +207,7 @@ The canonical rules are in README.md, under "Organizing Experiments: Series and 
   - `scripts/campaign_config.py` validates the sweep and expands it (axes → conditions × splits × seeds).
   - `scripts/run_campaign.py` stores portable per-run configs in `configs/runs/` and resolves the paths at run time.
   - Runs whose `done_marker` exists are skipped.
+  - Optional `remove_after_done` (glob patterns relative to a run's output dir): after a successful run with its done marker (and, on the next invocation, from runs skipped as done), the driver deletes the matching files inside the run's output dir (never the marker or symlinks), logging each SHA-256 to `<campaign>/reports/removed_files.csv`. For outputs nothing reads (e.g. `best_model.pth` when `final_model.pth` is used), to keep the storage peak down.
   - `{split}` and `{seed}` in a `path_keys` value become the run's split index and seed. `splits.template` must contain `{split}` and may also name axes (`..._k{k}_d{draw}.json`), replaced by the condition's value names. A multi-stage campaign uses several `sweep*.yaml` files (`--sweep`); condition names must be unique across them (checked by the driver).
 
 ### Pipeline (`scripts/run_pipeline.py`)

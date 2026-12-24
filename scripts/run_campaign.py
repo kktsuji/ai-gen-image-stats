@@ -8,7 +8,10 @@ under ``<campaign>/configs/runs/`` with campaign-relative paths, and runs each
 with ``python -m src.main`` from the repository root. Paths are resolved
 against the campaign folder only at run time, so the campaign stays portable.
 Runs whose done marker (e.g. ``reports/evaluation.json``) exists are skipped,
-so an interrupted campaign resumes where it stopped.
+so an interrupted campaign resumes where it stopped. If the sweep sets
+``remove_after_done``, the files it matches are deleted from each run's output
+dir right after the run succeeds, and from selected runs skipped as done
+(SHA-256 logged to ``reports/removed_files.csv``).
 
 Usage:
     python -m scripts.run_campaign work/<series>/<NN>-<campaign> [--expand-only]
@@ -16,11 +19,14 @@ Usage:
 """
 
 import argparse
+import csv
+import hashlib
 import logging
 import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -33,6 +39,9 @@ from scripts.campaign_config import Run, load_campaign, resolve_paths
 logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+REMOVED_LOG = Path("reports") / "removed_files.csv"
+REMOVED_FIELDS = ("removed_at", "run", "path", "bytes", "sha256")
+_REMOVED_LOCK = threading.Lock()
 
 
 def write_run_configs(
@@ -76,12 +85,79 @@ def is_done(campaign_dir: Path, run: Run, done_marker: str) -> bool:
     return (campaign_dir / run.output_dir / done_marker).exists()
 
 
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def remove_outputs(
+    campaign_dir: Path, run: Run, patterns: Sequence[str], done_marker: str
+) -> int:
+    """Delete the regular files of a finished run that match ``patterns``.
+
+    Each file's size and SHA-256 are taken before it is deleted and appended,
+    once it is gone, to ``<campaign>/reports/removed_files.csv``. The done
+    marker, directories, symbolic links and files whose real path lies outside
+    the run's output dir (e.g. under a symlinked folder) are never deleted. A
+    file that cannot be read or deleted is logged and skipped; the others are
+    still processed. Returns the number of files removed.
+    """
+    out_dir = campaign_dir / run.output_dir
+    real_out = out_dir.resolve()
+    marker = (out_dir / done_marker).resolve()
+    targets = sorted(
+        {
+            p
+            for pattern in patterns
+            for p in out_dir.glob(pattern)
+            if p.is_file()
+            and not p.is_symlink()
+            and p.resolve() != marker
+            and p.resolve().is_relative_to(real_out)
+        }
+    )
+    removed = 0
+    for p in targets:
+        try:
+            size, digest = p.stat().st_size, _sha256(p)
+            p.unlink()
+        except OSError as e:
+            logger.error(f"remove_after_done: could not remove {p}: {e}")
+            continue
+        row = [
+            time.strftime("%Y-%m-%dT%H:%M:%S"),
+            str(run.output_dir),
+            str(p.relative_to(campaign_dir)),
+            size,
+            digest,
+        ]
+        log = campaign_dir / REMOVED_LOG
+        try:
+            with _REMOVED_LOCK:  # only the CSV append is serialized across --jobs
+                log.parent.mkdir(parents=True, exist_ok=True)
+                new_log = not log.exists()
+                with log.open("a", newline="", encoding="utf-8") as f:
+                    writer = csv.writer(f)
+                    if new_log:
+                        writer.writerow(REMOVED_FIELDS)
+                    writer.writerow(row)
+        except OSError as e:
+            # The file is already gone: keep its record in the application log.
+            logger.error(f"remove_after_done: removed {row} but could not log it: {e}")
+        removed += 1
+    return removed
+
+
 def run_one(
     campaign_dir: Path,
     run: Run,
     path_keys: List[str],
     python: str = sys.executable,
     done_marker: Optional[str] = None,
+    remove_after_done: Optional[Sequence[str]] = None,
 ) -> bool:
     """Run one config via ``python -m src.main``; returns True on success.
 
@@ -89,6 +165,8 @@ def run_one(
     removed afterwards; ``src.main`` itself snapshots it into the run's logs.
     If the run fails, its ``done_marker`` is removed even if the experiment
     wrote it before failing, so the run is retried rather than skipped.
+    After a success, the files matching ``remove_after_done`` are deleted
+    (see ``remove_outputs``), but only if the done marker exists.
     """
     resolved = resolve_paths(run.config, path_keys, campaign_dir)
     fd, tmp_name = tempfile.mkstemp(prefix="campaign-run-", suffix=".yaml")
@@ -130,6 +208,17 @@ def run_one(
             f"run logs: {campaign_dir / run.output_dir / 'logs'}\n{failure_output}"
         )
         return False
+    if remove_after_done:
+        if done_marker is None or not is_done(campaign_dir, run, done_marker):
+            logger.warning(
+                f"{run.config_path}: succeeded without its done marker; "
+                "remove_after_done skipped"
+            )
+        else:
+            try:
+                remove_outputs(campaign_dir, run, remove_after_done, done_marker)
+            except OSError as e:  # the run itself succeeded; keep the campaign going
+                logger.error(f"{run.config_path}: remove_after_done failed: {e}")
     return True
 
 
@@ -220,6 +309,23 @@ def run_campaign(
         )
         return summary
 
+    patterns = sweep.get("remove_after_done")
+    if patterns:
+        # A run can be done but not cleaned (the driver stopped between the
+        # run's end and its cleanup, or remove_after_done was added later).
+        todo_ids = {(r.name, r.split, r.seed) for r in todo}
+        cleaned = 0
+        for r in selected:
+            if (r.name, r.split, r.seed) not in todo_ids:
+                try:
+                    cleaned += remove_outputs(
+                        campaign_dir, r, patterns, sweep["done_marker"]
+                    )
+                except OSError as e:
+                    logger.error(f"{r.config_path}: remove_after_done failed: {e}")
+        if cleaned:
+            logger.info(f"remove_after_done: {cleaned} files removed from done runs")
+
     logger.info(
         f"Running {len(todo)} runs ({summary['skipped_done']} already done) with {jobs} job(s)"
     )
@@ -227,7 +333,13 @@ def run_campaign(
 
     def task(item: tuple[int, Run]) -> tuple[Run, bool]:
         index, run = item
-        ok = run_one(campaign_dir, run, path_keys, done_marker=sweep["done_marker"])
+        ok = run_one(
+            campaign_dir,
+            run,
+            path_keys,
+            done_marker=sweep["done_marker"],
+            remove_after_done=sweep.get("remove_after_done"),
+        )
         logger.info(
             f"[{index}/{len(todo)}] {'ok  ' if ok else 'FAIL'} {run.name} "
             f"split{run.split} seed{run.seed} ({time.time() - start:.0f}s elapsed)"
