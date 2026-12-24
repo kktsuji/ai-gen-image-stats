@@ -10,7 +10,8 @@ against the campaign folder only at run time, so the campaign stays portable.
 Runs whose done marker (e.g. ``reports/evaluation.json``) exists are skipped,
 so an interrupted campaign resumes where it stopped. If the sweep sets
 ``remove_after_done``, the files it matches are deleted from each run's output
-dir right after the run succeeds (SHA-256 logged to ``reports/removed_files.csv``).
+dir right after the run succeeds, and from selected runs skipped as done
+(SHA-256 logged to ``reports/removed_files.csv``).
 
 Usage:
     python -m scripts.run_campaign work/<series>/<NN>-<campaign> [--expand-only]
@@ -134,14 +135,18 @@ def remove_outputs(
             digest,
         ]
         log = campaign_dir / REMOVED_LOG
-        with _REMOVED_LOCK:  # only the CSV append is serialized across --jobs
-            log.parent.mkdir(parents=True, exist_ok=True)
-            new_log = not log.exists()
-            with log.open("a", newline="", encoding="utf-8") as f:
-                writer = csv.writer(f)
-                if new_log:
-                    writer.writerow(REMOVED_FIELDS)
-                writer.writerow(row)
+        try:
+            with _REMOVED_LOCK:  # only the CSV append is serialized across --jobs
+                log.parent.mkdir(parents=True, exist_ok=True)
+                new_log = not log.exists()
+                with log.open("a", newline="", encoding="utf-8") as f:
+                    writer = csv.writer(f)
+                    if new_log:
+                        writer.writerow(REMOVED_FIELDS)
+                    writer.writerow(row)
+        except OSError as e:
+            # The file is already gone: keep its record in the application log.
+            logger.error(f"remove_after_done: removed {row} but could not log it: {e}")
         removed += 1
     return removed
 
@@ -303,6 +308,23 @@ def run_campaign(
             f"Expand only: {len(todo)} of {len(selected)} selected runs pending"
         )
         return summary
+
+    patterns = sweep.get("remove_after_done")
+    if patterns:
+        # A run can be done but not cleaned (the driver stopped between the
+        # run's end and its cleanup, or remove_after_done was added later).
+        todo_ids = {(r.name, r.split, r.seed) for r in todo}
+        cleaned = 0
+        for r in selected:
+            if (r.name, r.split, r.seed) not in todo_ids:
+                try:
+                    cleaned += remove_outputs(
+                        campaign_dir, r, patterns, sweep["done_marker"]
+                    )
+                except OSError as e:
+                    logger.error(f"{r.config_path}: remove_after_done failed: {e}")
+        if cleaned:
+            logger.info(f"remove_after_done: {cleaned} files removed from done runs")
 
     logger.info(
         f"Running {len(todo)} runs ({summary['skipped_done']} already done) with {jobs} job(s)"

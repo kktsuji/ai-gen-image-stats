@@ -47,7 +47,8 @@ Optional field ``remove_after_done``: glob patterns relative to a run's output
 dir (e.g. ``[checkpoints/best_model.pth, checkpoints/checkpoint_epoch_*.pth]``).
 After a run succeeds and its done marker exists, the driver deletes the regular
 files they match (never the done marker), recording each file's size and
-SHA-256 (taken before deletion) in ``<campaign>/reports/removed_files.csv``. It keeps the storage peak of a
+SHA-256 (taken before deletion) in ``<campaign>/reports/removed_files.csv``;
+runs skipped as done are cleaned the same way. It keeps the storage peak of a
 long sweep down when the experiment writes files that nothing downstream reads.
 
 Strict validation, mirroring ``scripts/pipeline_config.py``: every field except
@@ -183,7 +184,10 @@ def validate_remove_after_done(patterns: Any, done_marker: str) -> None:
                 f"{where}: '{pattern}' must be a relative path inside the run's "
                 "output dir (no leading '/', no '..', no '\\'; '/' as separator)"
             )
-        if any(fnmatch.fnmatchcase(done_marker, p) for p in _glob_variants(pattern)):
+        # PurePosixPath drops './' segments and repeated '/', as Path.glob does.
+        marker = PurePosixPath(done_marker).as_posix()
+        norm = PurePosixPath(pattern).as_posix()
+        if any(fnmatch.fnmatchcase(marker, p) for p in _glob_variants(norm)):
             raise ValueError(
                 f"{where}: '{pattern}' matches the done marker '{done_marker}'"
             )

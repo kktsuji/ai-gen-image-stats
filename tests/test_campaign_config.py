@@ -435,6 +435,8 @@ class TestRemoveAfterDone:
             (["reports/**/evaluation.json"], "matches the done marker"),
             (["**/evaluation.json"], "matches the done marker"),
             (["**/reports/**/*.json"], "matches the done marker"),
+            (["./reports/evaluation.json"], "matches the done marker"),
+            (["reports//evaluation.json"], "matches the done marker"),
         ],
     )
     def test_invalid(self, value, match):

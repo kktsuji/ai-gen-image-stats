@@ -721,3 +721,51 @@ class TestRemoveAfterDone:
         )
         assert n == 0
         assert (archive / "best_model.pth").exists()
+
+    def test_done_runs_cleaned_on_next_invocation(self, tmp_path, fake_python_ckpt):
+        # First pass without the field (or interrupted before cleanup) ...
+        campaign = self._campaign(tmp_path)
+        _run_with(campaign, fake_python_ckpt, only="knn-rn50")
+        out = campaign / "runs/split0/ad-frozen/ad-knn-rn50/seed0/checkpoints"
+        assert (out / "best_model.pth").exists()
+        sweep = _sweep()
+        sweep["remove_after_done"] = self.PATTERNS
+        (campaign / "configs/sweep.yaml").write_text(yaml.safe_dump(sweep))
+        # ... expand-only removes nothing ...
+        rc.run_campaign(campaign, expand_only=True, only="knn-rn50")
+        assert (out / "best_model.pth").exists()
+        # ... the next run skips the done runs but cleans them.
+        with patch.object(rc, "run_one") as never:
+            summary = rc.run_campaign(campaign, only="knn-rn50")
+        assert never.call_count == 0
+        assert summary["skipped_done"] == 4
+        assert sorted(p.name for p in out.iterdir()) == ["final_model.pth"]
+        import csv
+
+        rows = list(csv.DictReader((campaign / "reports/removed_files.csv").open()))
+        assert len(rows) == 8
+
+    def test_log_write_failure_keeps_going(self, tmp_path, caplog):
+        campaign = self._campaign(tmp_path)
+        _, runs = rc.load_campaign(campaign)
+        run = runs[0]
+        out = campaign.resolve() / run.output_dir
+        (out / "checkpoints").mkdir(parents=True)
+        for name in ("a.pth", "b.pth"):
+            (out / "checkpoints" / name).write_bytes(name.encode())
+        (campaign / "reports").mkdir()
+        (campaign / "reports/removed_files.csv").mkdir()  # cannot be opened as a file
+        with caplog.at_level("ERROR"):
+            n = rc.remove_outputs(
+                campaign.resolve(),
+                run,
+                ["checkpoints/*.pth"],
+                "reports/evaluation.json",
+            )
+        assert n == 2
+        assert not any((out / "checkpoints").iterdir())
+        assert caplog.text.count("could not log it") == 2
+        import hashlib
+
+        for name in ("a.pth", "b.pth"):  # each record, hash included, is in the log
+            assert hashlib.sha256(name.encode()).hexdigest() in caplog.text
